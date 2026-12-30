@@ -6,6 +6,10 @@ that use older Android package APIs.
 - App Ops 9.0.7 (1708)
 - Storage Isolation 8.8.1 (36842)
 
+For more comprehensive App Ops fixes, we recommend
+[FixAppOps](https://github.com/david082321/FixAppOps). It also restores
+the ability to switch between users and work profiles on Android 17.
+
 ## Setup
 
 1. Enable AppListCompat in a framework supporting libxposed API 101 or 102.
