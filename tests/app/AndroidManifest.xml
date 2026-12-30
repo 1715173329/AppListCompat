@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="in.imouto.applistcompat.querytest">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="32" />
+    <application
+        android:testOnly="true"
+        android:allowBackup="false" />
+    <instrumentation
+        android:name=".Probe"
+        android:targetPackage="in.imouto.applistcompat.querytest" />
+</manifest>

@@ -1,0 +1,85 @@
+name: Build APK
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+jobs:
+  build:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    environment: ${{ github.ref_type == 'tag' && 'release' || 'ci' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0 build-tools;37.0.0'
+
+      - name: Prepare build tools
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build/tools
+          ln -s "$ANDROID_HOME/platforms/android-36/android.jar" "$tools/aapt2" \
+            "$tools/lib/d8.jar" "$tools/lib/apksigner.jar" build/tools/
+          ./scripts/fetch-deps.sh
+
+      - name: Test and build
+        run: |
+          ./scripts/test.sh
+          ./scripts/build.sh --unsigned
+
+      - name: Restore release keys
+        if: github.ref_type == 'tag'
+        env:
+          EC_KEY: ${{ secrets.ECDSA_P384_KEY_PEM }}
+          EC_CERT: ${{ secrets.ECDSA_P384_CERT_PEM }}
+          PQ_KEY: ${{ secrets.ML_DSA_65_KEY_PEM }}
+          PQ_CERT: ${{ secrets.ML_DSA_65_CERT_PEM }}
+        run: |
+          umask 077
+          export APPLISTCOMPAT_KEYS="$RUNNER_TEMP/signing-keys"
+          mkdir "$APPLISTCOMPAT_KEYS"
+          printf '%s\n' "${EC_KEY:?Missing ECDSA key}" > "$APPLISTCOMPAT_KEYS/ecdsa-p384.key.pem"
+          printf '%s\n' "${EC_CERT:?Missing ECDSA certificate}" > "$APPLISTCOMPAT_KEYS/ecdsa-p384.pem"
+          printf '%s\n' "${PQ_KEY:?Missing ML-DSA key}" > "$APPLISTCOMPAT_KEYS/ml-dsa-65.key.pem"
+          printf '%s\n' "${PQ_CERT:?Missing ML-DSA certificate}" > "$APPLISTCOMPAT_KEYS/ml-dsa-65.pem"
+
+      - name: Sign and verify APK
+        run: |
+          export APKSIGNER_JAR="$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar"
+          export APPLISTCOMPAT_KEYS="$RUNNER_TEMP/signing-keys"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            ./scripts/signing.sh init --ci
+          fi
+          ./scripts/signing.sh sign build/unsigned.apk "build/$APK_NAME.apk"
+
+      - name: Remove signing keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing-keys"
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type != 'tag'
+        with:
+          name: ${{ env.APK_NAME }}
+          path: build/${{ env.APK_NAME }}.apk
+          if-no-files-found: error
+
+      - name: Publish release with signed APK
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "build/$APK_NAME.apk" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
